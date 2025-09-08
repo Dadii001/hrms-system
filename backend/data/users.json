@@ -1,0 +1,22 @@
+[
+  {
+    "id": "0d0ba972-6623-4bb9-b077-c3948fe132d5",
+    "email": "bilalelibrahimi11@gmail.com",
+    "password": "$2a$10$oY7Pee9tS/CbnstW9rAN3enYmVuFPmE1KtyiRkxANeV7PHZObocU2",
+    "firstName": "Bilal",
+    "lastName": "El ibrahimi",
+    "role": "admin",
+    "createdAt": "2025-09-08T01:25:40.084Z"
+  },
+  {
+    "id": "66db4cac-7454-4e3d-9d1b-34649ea0dc95",
+    "employeeId": "288c5b14-d0a0-4584-a739-b0e2d1ab3971",
+    "email": "yassine@gmail.com",
+    "password": "$2a$10$PgKtT0c6QyNoSGOGJv8NtuM7QdQaD1AAbP1dIh6PpOdtoNYbjBLBa",
+    "firstName": "Yassine",
+    "lastName": "Smaoui",
+    "role": "employee",
+    "mustChangePassword": true,
+    "createdAt": "2025-09-08T01:26:32.778Z"
+  }
+]

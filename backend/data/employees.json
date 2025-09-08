@@ -1,0 +1,24 @@
+[
+  {
+    "id": "288c5b14-d0a0-4584-a739-b0e2d1ab3971",
+    "employeeCode": "EMP792670",
+    "firstName": "Yassine",
+    "lastName": "Smaoui",
+    "email": "yassine@gmail.com",
+    "phone": "0612345678",
+    "department": "Engineering",
+    "position": "manager",
+    "salary": "3000",
+    "joinDate": "2020-11-11",
+    "dateOfBirth": "",
+    "address": "street 123 ",
+    "status": "active",
+    "leaveBalance": {
+      "annual": 21,
+      "sick": 10,
+      "personal": 5
+    },
+    "createdAt": "2025-09-08T01:26:32.670Z",
+    "updatedAt": "2025-09-08T01:26:32.670Z"
+  }
+]
