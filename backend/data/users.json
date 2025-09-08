@@ -18,5 +18,16 @@
     "role": "employee",
     "mustChangePassword": true,
     "createdAt": "2025-09-08T01:26:32.778Z"
+  },
+  {
+    "id": "ef6b6e24-a84b-44e1-9815-e12aeae185a6",
+    "employeeId": "7547eb37-1ce3-40da-9168-4db744662dcd",
+    "email": "balloukabdelaati@gmail.com",
+    "password": "$2a$10$EPkO6fNF.Y3nQWVb7N5BX.n9adEjHckG02waZJ0bOArJph1ZZ5biK",
+    "firstName": "Abdelaati",
+    "lastName": "Ballouk",
+    "role": "employee",
+    "mustChangePassword": true,
+    "createdAt": "2025-09-08T01:53:50.177Z"
   }
 ]

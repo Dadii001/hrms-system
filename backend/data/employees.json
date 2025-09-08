@@ -16,9 +16,31 @@
     "leaveBalance": {
       "annual": 21,
       "sick": 10,
-      "personal": 5
+      "personal": 3
     },
     "createdAt": "2025-09-08T01:26:32.670Z",
     "updatedAt": "2025-09-08T01:26:32.670Z"
+  },
+  {
+    "id": "7547eb37-1ce3-40da-9168-4db744662dcd",
+    "employeeCode": "EMP430048",
+    "firstName": "Abdelaati",
+    "lastName": "Ballouk",
+    "email": "balloukabdelaati@gmail.com",
+    "phone": "0696197093",
+    "department": "Sales",
+    "position": "media buyer",
+    "salary": "4000",
+    "joinDate": "2003-11-11",
+    "dateOfBirth": "",
+    "address": "Dr dragua lahsoun ouarzazate Morocco",
+    "status": "active",
+    "leaveBalance": {
+      "annual": 21,
+      "sick": 10,
+      "personal": 5
+    },
+    "createdAt": "2025-09-08T01:53:50.048Z",
+    "updatedAt": "2025-09-08T01:53:50.048Z"
   }
 ]

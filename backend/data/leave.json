@@ -1,1 +1,38 @@
-[]
+[
+  {
+    "id": "b71dd0c8-ee1f-4340-8086-4408b37f1155",
+    "employeeId": "288c5b14-d0a0-4584-a739-b0e2d1ab3971",
+    "employeeName": "Yassine Smaoui",
+    "type": "personal",
+    "startDate": "2025-12-11",
+    "endDate": "2025-12-12",
+    "days": 2,
+    "reason": "marriage",
+    "documents": [],
+    "status": "approved",
+    "appliedOn": "2025-09-08T01:58:13.035Z",
+    "createdAt": "2025-09-08T01:58:13.035Z",
+    "approverComments": "Approved by Bilal El ibrahimi",
+    "approverId": "0d0ba972-6623-4bb9-b077-c3948fe132d5",
+    "approvedOn": "2025-09-08T01:58:19.721Z",
+    "updatedAt": "2025-09-08T01:58:19.721Z"
+  },
+  {
+    "id": "4708ef70-ce61-41be-a7c0-e4bbfdd71fe5",
+    "employeeId": "288c5b14-d0a0-4584-a739-b0e2d1ab3971",
+    "employeeName": "Yassine Smaoui",
+    "type": "sick",
+    "startDate": "2025-10-01",
+    "endDate": "2025-10-02",
+    "days": 2,
+    "reason": "umergency ",
+    "documents": [],
+    "status": "rejected",
+    "appliedOn": "2025-09-08T01:59:17.370Z",
+    "createdAt": "2025-09-08T01:59:17.370Z",
+    "approverComments": "nn",
+    "approverId": "0d0ba972-6623-4bb9-b077-c3948fe132d5",
+    "approvedOn": "2025-09-08T02:00:12.995Z",
+    "updatedAt": "2025-09-08T02:00:12.995Z"
+  }
+]

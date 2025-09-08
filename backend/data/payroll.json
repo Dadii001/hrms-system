@@ -58,5 +58,35 @@
     "createdAt": "2025-09-08T01:48:35.000Z",
     "updatedAt": "2025-09-08T01:48:39.703Z",
     "paidOn": "2025-09-08T01:48:39.703Z"
+  },
+  {
+    "id": "4cb1b99a-b208-4d30-a0c9-12e345466b53",
+    "employeeId": "7547eb37-1ce3-40da-9168-4db744662dcd",
+    "employeeName": "Abdelaati Ballouk",
+    "employeeCode": "EMP430048",
+    "month": 9,
+    "year": 2025,
+    "basicSalary": "4000",
+    "earnings": {
+      "basic": 0,
+      "overtime": 0,
+      "houseAllowance": 800,
+      "transportAllowance": 2000,
+      "mealAllowance": 1500
+    },
+    "deductions": {
+      "tax": 0,
+      "insurance": 500,
+      "providentFund": 0
+    },
+    "workingDays": 0,
+    "totalOvertime": 0,
+    "totalEarnings": 4300,
+    "totalDeductions": 500,
+    "netSalary": 3800,
+    "status": "paid",
+    "createdAt": "2025-09-08T01:56:29.121Z",
+    "updatedAt": "2025-09-08T01:56:59.571Z",
+    "paidOn": "2025-09-08T01:56:59.571Z"
   }
 ]

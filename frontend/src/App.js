@@ -1212,28 +1212,106 @@ const Attendance = () => {
 const LeaveManagement = () => {
   const [leaveRequests, setLeaveRequests] = useState([]);
   const [filter, setFilter] = useState('all');
+  const [showApplyModal, setShowApplyModal] = useState(false);
+  const [showDetailsModal, setShowDetailsModal] = useState(false);
+  const [selectedRequest, setSelectedRequest] = useState(null);
+  const [employees, setEmployees] = useState([]);
+  const [leaveBalance, setLeaveBalance] = useState(null);
+  const [loading, setLoading] = useState(false);
   const { user } = useAuth();
+  
+  const [applyForm, setApplyForm] = useState({
+    employeeId: '',
+    type: 'annual',
+    startDate: '',
+    endDate: '',
+    reason: '',
+    emergencyContact: '',
+  });
+
+  const [dateFilter, setDateFilter] = useState({
+    startDate: '',
+    endDate: ''
+  });
 
   useEffect(() => {
     loadLeaveRequests();
+    loadEmployees();
+    if (user?.employeeId) {
+      loadLeaveBalance(user.employeeId);
+    }
   }, []);
 
   const loadLeaveRequests = async () => {
     try {
+      setLoading(true);
       const data = await apiService.authFetch('/leave');
-      setLeaveRequests(data);
+      setLeaveRequests(data.sort((a, b) => new Date(b.appliedOn) - new Date(a.appliedOn)));
     } catch (error) {
       console.error('Failed to load leave requests:', error);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const loadEmployees = async () => {
+    try {
+      const data = await apiService.authFetch('/employees');
+      setEmployees(data.filter(emp => emp.status === 'active'));
+    } catch (error) {
+      console.error('Failed to load employees:', error);
+    }
+  };
+
+  const loadLeaveBalance = async (employeeId) => {
+    try {
+      const data = await apiService.authFetch(`/leave/balance/${employeeId}`);
+      setLeaveBalance(data);
+    } catch (error) {
+      console.error('Failed to load leave balance:', error);
+    }
+  };
+
+  const handleApplyLeave = async (e) => {
+    e.preventDefault();
+    try {
+      const employee = employees.find(emp => emp.id === applyForm.employeeId);
+      await apiService.authFetch('/leave', {
+        method: 'POST',
+        body: JSON.stringify({
+          ...applyForm,
+          employeeName: employee ? `${employee.firstName} ${employee.lastName}` : 'Unknown'
+        }),
+      });
+      setShowApplyModal(false);
+      setApplyForm({
+        employeeId: '',
+        type: 'annual',
+        startDate: '',
+        endDate: '',
+        reason: '',
+        emergencyContact: '',
+      });
+      loadLeaveRequests();
+      if (applyForm.employeeId) {
+        loadLeaveBalance(applyForm.employeeId);
+      }
+    } catch (error) {
+      console.error('Failed to apply leave:', error);
+      alert('Failed to apply leave. Please check your leave balance.');
     }
   };
 
   const handleApprove = async (id) => {
+    if (!window.confirm('Are you sure you want to approve this leave request?')) return;
+    
     try {
       await apiService.authFetch(`/leave/${id}/status`, {
         method: 'PUT',
         body: JSON.stringify({
           status: 'approved',
           approverId: user.id,
+          approverComments: 'Approved by ' + user.firstName + ' ' + user.lastName,
         }),
       });
       loadLeaveRequests();
@@ -1243,12 +1321,16 @@ const LeaveManagement = () => {
   };
 
   const handleReject = async (id) => {
+    const reason = window.prompt('Please provide a reason for rejection:');
+    if (!reason) return;
+    
     try {
       await apiService.authFetch(`/leave/${id}/status`, {
         method: 'PUT',
         body: JSON.stringify({
           status: 'rejected',
           approverId: user.id,
+          approverComments: reason,
         }),
       });
       loadLeaveRequests();
@@ -1257,107 +1339,708 @@ const LeaveManagement = () => {
     }
   };
 
+  const handleCancel = async (id) => {
+    if (!window.confirm('Are you sure you want to cancel this leave request?')) return;
+    
+    try {
+      await apiService.authFetch(`/leave/${id}/cancel`, {
+        method: 'PUT',
+      });
+      loadLeaveRequests();
+    } catch (error) {
+      console.error('Failed to cancel leave:', error);
+    }
+  };
+
+  const calculateDays = (start, end) => {
+    if (!start || !end) return 0;
+    const startDate = new Date(start);
+    const endDate = new Date(end);
+    const diffTime = Math.abs(endDate - startDate);
+    const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24)) + 1;
+    return diffDays;
+  };
+
+  const getLeaveTypeColor = (type) => {
+    switch(type) {
+      case 'annual': return 'bg-blue-100 text-blue-700';
+      case 'sick': return 'bg-red-100 text-red-700';
+      case 'personal': return 'bg-purple-100 text-purple-700';
+      case 'maternity': return 'bg-pink-100 text-pink-700';
+      case 'paternity': return 'bg-indigo-100 text-indigo-700';
+      default: return 'bg-gray-100 text-gray-700';
+    }
+  };
+
+  const getStatusIcon = (status) => {
+    switch(status) {
+      case 'approved': return <Check className="w-4 h-4 text-green-600" />;
+      case 'rejected': return <X className="w-4 h-4 text-red-600" />;
+      case 'pending': return <Clock className="w-4 h-4 text-yellow-600" />;
+      case 'cancelled': return <X className="w-4 h-4 text-gray-600" />;
+      default: return null;
+    }
+  };
+
+  const exportLeaveReport = () => {
+    const csvContent = [
+      ['Employee Name', 'Leave Type', 'Start Date', 'End Date', 'Days', 'Status', 'Reason', 'Applied On'],
+      ...filteredRequests.map(request => [
+        request.employeeName,
+        request.type,
+        new Date(request.startDate).toLocaleDateString(),
+        new Date(request.endDate).toLocaleDateString(),
+        request.days,
+        request.status,
+        request.reason,
+        new Date(request.appliedOn).toLocaleDateString()
+      ].join(','))
+    ].join('\n');
+
+    const blob = new Blob([csvContent], { type: 'text/csv' });
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `leave-report-${new Date().toISOString().split('T')[0]}.csv`;
+    a.click();
+  };
+
+  // Filter requests based on all criteria
   const filteredRequests = leaveRequests.filter(request => {
-    if (filter === 'all') return true;
-    return request.status === filter;
+    // Status filter
+    if (filter !== 'all' && request.status !== filter) return false;
+    
+    // Date range filter
+    if (dateFilter.startDate && new Date(request.startDate) < new Date(dateFilter.startDate)) return false;
+    if (dateFilter.endDate && new Date(request.endDate) > new Date(dateFilter.endDate)) return false;
+    
+    return true;
   });
+
+  // Statistics
+  const stats = {
+    total: leaveRequests.length,
+    pending: leaveRequests.filter(r => r.status === 'pending').length,
+    approved: leaveRequests.filter(r => r.status === 'approved').length,
+    rejected: leaveRequests.filter(r => r.status === 'rejected').length,
+    cancelled: leaveRequests.filter(r => r.status === 'cancelled').length,
+    currentMonth: leaveRequests.filter(r => {
+      const month = new Date(r.appliedOn).getMonth();
+      return month === new Date().getMonth();
+    }).length,
+  };
 
   return (
     <div className="p-6 space-y-6">
-      <div className="flex justify-between items-center">
-        <h1 className="text-3xl font-bold text-gray-900">Leave Management</h1>
-        <button className="bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700">
-          Apply for Leave
-        </button>
-      </div>
-
-      {/* Filter Tabs */}
-      <div className="bg-white rounded-xl shadow-md p-1 inline-flex">
-        {['all', 'pending', 'approved', 'rejected'].map((status) => (
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+        <div>
+          <h1 className="text-3xl font-bold text-gray-900">Leave Management</h1>
+          <p className="text-gray-600 mt-1">Manage employee leave requests and balances</p>
+        </div>
+        <div className="flex flex-wrap gap-3">
           <button
-            key={status}
-            onClick={() => setFilter(status)}
-            className={`px-4 py-2 rounded-lg capitalize ${
-              filter === status
-                ? 'bg-blue-600 text-white'
-                : 'text-gray-600 hover:bg-gray-100'
-            }`}
+            onClick={exportLeaveReport}
+            className="bg-green-600 text-white px-4 py-2 rounded-lg hover:bg-green-700 flex items-center gap-2"
           >
-            {status}
+            <Download className="w-5 h-5" />
+            Export Report
           </button>
-        ))}
+          <button
+            onClick={() => setShowApplyModal(true)}
+            className="bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 flex items-center gap-2"
+          >
+            <Calendar className="w-5 h-5" />
+            Apply Leave
+          </button>
+        </div>
       </div>
 
-      {/* Leave Requests */}
+      {/* Statistics Cards */}
+      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
+        <div className="bg-white rounded-xl shadow-md p-4">
+          <div className="flex items-center justify-between">
+            <div>
+              <p className="text-xs text-gray-600">Total Requests</p>
+              <p className="text-2xl font-bold text-gray-900">{stats.total}</p>
+            </div>
+            <FileText className="w-8 h-8 text-blue-600" />
+          </div>
+        </div>
+        
+        <div className="bg-white rounded-xl shadow-md p-4">
+          <div className="flex items-center justify-between">
+            <div>
+              <p className="text-xs text-gray-600">Pending</p>
+              <p className="text-2xl font-bold text-yellow-600">{stats.pending}</p>
+            </div>
+            <Clock className="w-8 h-8 text-yellow-600" />
+          </div>
+        </div>
+        
+        <div className="bg-white rounded-xl shadow-md p-4">
+          <div className="flex items-center justify-between">
+            <div>
+              <p className="text-xs text-gray-600">Approved</p>
+              <p className="text-2xl font-bold text-green-600">{stats.approved}</p>
+            </div>
+            <Check className="w-8 h-8 text-green-600" />
+          </div>
+        </div>
+        
+        <div className="bg-white rounded-xl shadow-md p-4">
+          <div className="flex items-center justify-between">
+            <div>
+              <p className="text-xs text-gray-600">Rejected</p>
+              <p className="text-2xl font-bold text-red-600">{stats.rejected}</p>
+            </div>
+            <X className="w-8 h-8 text-red-600" />
+          </div>
+        </div>
+        
+        <div className="bg-white rounded-xl shadow-md p-4">
+          <div className="flex items-center justify-between">
+            <div>
+              <p className="text-xs text-gray-600">Cancelled</p>
+              <p className="text-2xl font-bold text-gray-600">{stats.cancelled}</p>
+            </div>
+            <AlertCircle className="w-8 h-8 text-gray-600" />
+          </div>
+        </div>
+        
+        <div className="bg-white rounded-xl shadow-md p-4">
+          <div className="flex items-center justify-between">
+            <div>
+              <p className="text-xs text-gray-600">This Month</p>
+              <p className="text-2xl font-bold text-purple-600">{stats.currentMonth}</p>
+            </div>
+            <TrendingUp className="w-8 h-8 text-purple-600" />
+          </div>
+        </div>
+      </div>
+
+      {/* Filters */}
+      <div className="bg-white rounded-xl shadow-md p-4 space-y-4">
+        <div className="flex flex-wrap gap-4">
+          {/* Status Filter Tabs */}
+          <div className="flex-1 min-w-[300px]">
+            <label className="block text-sm font-medium text-gray-700 mb-2">Status Filter</label>
+            <div className="bg-gray-100 rounded-lg p-1 inline-flex w-full">
+              {['all', 'pending', 'approved', 'rejected', 'cancelled'].map((status) => (
+                <button
+                  key={status}
+                  onClick={() => setFilter(status)}
+                  className={`flex-1 px-3 py-2 rounded-md capitalize transition-colors ${
+                    filter === status
+                      ? 'bg-white text-blue-600 shadow-sm'
+                      : 'text-gray-600 hover:text-gray-900'
+                  }`}
+                >
+                  {status}
+                </button>
+              ))}
+            </div>
+          </div>
+          
+          {/* Date Range Filter */}
+          <div className="flex gap-3">
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">From Date</label>
+              <input
+                type="date"
+                className="px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
+                value={dateFilter.startDate}
+                onChange={(e) => setDateFilter({ ...dateFilter, startDate: e.target.value })}
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">To Date</label>
+              <input
+                type="date"
+                className="px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
+                value={dateFilter.endDate}
+                onChange={(e) => setDateFilter({ ...dateFilter, endDate: e.target.value })}
+              />
+            </div>
+            <div className="flex items-end">
+              <button
+                onClick={() => setDateFilter({ startDate: '', endDate: '' })}
+                className="px-3 py-2 text-gray-600 hover:text-gray-900"
+              >
+                Clear
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Leave Balance Card (for current user) */}
+      {leaveBalance && (
+        <div className="bg-gradient-to-r from-blue-50 to-indigo-50 rounded-xl shadow-md p-6">
+          <h3 className="text-lg font-semibold text-gray-900 mb-4">Your Leave Balance</h3>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+            <div>
+              <p className="text-sm text-gray-600">Annual Leave</p>
+              <div className="mt-2">
+                <div className="flex justify-between mb-1">
+                  <span className="text-sm font-medium text-gray-700">Available</span>
+                  <span className="text-sm font-bold text-blue-600">{leaveBalance.available?.annual || 0} days</span>
+                </div>
+                <div className="w-full bg-gray-200 rounded-full h-2">
+                  <div 
+                    className="bg-blue-600 h-2 rounded-full" 
+                    style={{ width: `${((leaveBalance.available?.annual || 0) / (leaveBalance.balance?.annual || 1)) * 100}%` }}
+                  ></div>
+                </div>
+              </div>
+            </div>
+            
+            <div>
+              <p className="text-sm text-gray-600">Sick Leave</p>
+              <div className="mt-2">
+                <div className="flex justify-between mb-1">
+                  <span className="text-sm font-medium text-gray-700">Available</span>
+                  <span className="text-sm font-bold text-red-600">{leaveBalance.available?.sick || 0} days</span>
+                </div>
+                <div className="w-full bg-gray-200 rounded-full h-2">
+                  <div 
+                    className="bg-red-600 h-2 rounded-full" 
+                    style={{ width: `${((leaveBalance.available?.sick || 0) / (leaveBalance.balance?.sick || 1)) * 100}%` }}
+                  ></div>
+                </div>
+              </div>
+            </div>
+            
+            <div>
+              <p className="text-sm text-gray-600">Personal Leave</p>
+              <div className="mt-2">
+                <div className="flex justify-between mb-1">
+                  <span className="text-sm font-medium text-gray-700">Available</span>
+                  <span className="text-sm font-bold text-purple-600">{leaveBalance.available?.personal || 0} days</span>
+                </div>
+                <div className="w-full bg-gray-200 rounded-full h-2">
+                  <div 
+                    className="bg-purple-600 h-2 rounded-full" 
+                    style={{ width: `${((leaveBalance.available?.personal || 0) / (leaveBalance.balance?.personal || 1)) * 100}%` }}
+                  ></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Leave Requests List */}
       <div className="space-y-4">
-        {filteredRequests.map((request) => (
-          <div key={request.id} className="bg-white rounded-xl shadow-md p-6">
-            <div className="flex justify-between items-start">
-              <div className="flex-1">
-                <div className="flex items-center gap-3 mb-2">
-                  <h3 className="text-lg font-semibold text-gray-900">
-                    {request.employeeName}
-                  </h3>
-                  <span className={`px-2 py-1 text-xs rounded-full ${
-                    request.status === 'pending' ? 'bg-yellow-100 text-yellow-700' :
-                    request.status === 'approved' ? 'bg-green-100 text-green-700' :
-                    request.status === 'rejected' ? 'bg-red-100 text-red-700' :
-                    'bg-gray-100 text-gray-700'
-                  }`}>
-                    {request.status}
-                  </span>
-                  <span className="px-2 py-1 text-xs bg-blue-100 text-blue-700 rounded-full">
-                    {request.type}
-                  </span>
+        {loading ? (
+          <div className="bg-white rounded-xl shadow-md p-8">
+            <div className="text-center">
+              <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-blue-600 mx-auto"></div>
+              <p className="text-gray-600 mt-4">Loading leave requests...</p>
+            </div>
+          </div>
+        ) : filteredRequests.length === 0 ? (
+          <div className="bg-white rounded-xl shadow-md p-8">
+            <div className="text-center">
+              <Calendar className="w-16 h-16 text-gray-400 mx-auto mb-4" />
+              <p className="text-gray-600">No leave requests found</p>
+            </div>
+          </div>
+        ) : (
+          filteredRequests.map((request) => (
+            <div key={request.id} className="bg-white rounded-xl shadow-md hover:shadow-lg transition-shadow">
+              <div className="p-6">
+                <div className="flex justify-between items-start">
+                  <div className="flex-1">
+                    {/* Header with Employee Info and Status */}
+                    <div className="flex items-start justify-between mb-4">
+                      <div className="flex items-center gap-3">
+                        <div className="w-12 h-12 bg-gradient-to-br from-blue-500 to-blue-600 rounded-full flex items-center justify-center">
+                          <span className="text-white font-semibold">
+                            {request.employeeName?.split(' ').map(n => n[0]).join('')}
+                          </span>
+                        </div>
+                        <div>
+                          <h3 className="text-lg font-semibold text-gray-900">
+                            {request.employeeName}
+                          </h3>
+                          <div className="flex items-center gap-2 mt-1">
+                            <span className={`px-2 py-1 text-xs rounded-full inline-flex items-center gap-1 ${
+                              request.status === 'pending' ? 'bg-yellow-100 text-yellow-700' :
+                              request.status === 'approved' ? 'bg-green-100 text-green-700' :
+                              request.status === 'rejected' ? 'bg-red-100 text-red-700' :
+                              request.status === 'cancelled' ? 'bg-gray-100 text-gray-700' :
+                              'bg-gray-100 text-gray-700'
+                            }`}>
+                              {getStatusIcon(request.status)}
+                              {request.status}
+                            </span>
+                            <span className={`px-2 py-1 text-xs rounded-full ${getLeaveTypeColor(request.type)}`}>
+                              {request.type} leave
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                      
+                      {/* Action Buttons */}
+                      <div className="flex gap-2">
+                        <button
+                          onClick={() => {
+                            setSelectedRequest(request);
+                            setShowDetailsModal(true);
+                          }}
+                          className="text-blue-600 hover:text-blue-700"
+                        >
+                          <Eye className="w-5 h-5" />
+                        </button>
+                        {request.status === 'pending' && user?.role === 'admin' && (
+                          <>
+                            <button
+                              onClick={() => handleApprove(request.id)}
+                              className="bg-green-600 text-white px-3 py-1 rounded-lg hover:bg-green-700 flex items-center gap-1"
+                            >
+                              <Check className="w-4 h-4" />
+                              Approve
+                            </button>
+                            <button
+                              onClick={() => handleReject(request.id)}
+                              className="bg-red-600 text-white px-3 py-1 rounded-lg hover:bg-red-700 flex items-center gap-1"
+                            >
+                              <X className="w-4 h-4" />
+                              Reject
+                            </button>
+                          </>
+                        )}
+                        {request.status === 'pending' && request.employeeId === user?.employeeId && (
+                          <button
+                            onClick={() => handleCancel(request.id)}
+                            className="text-gray-600 hover:text-gray-700"
+                          >
+                            Cancel
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    
+                    {/* Leave Details Grid */}
+                    <div className="grid grid-cols-2 md:grid-cols-5 gap-4 mb-4">
+                      <div>
+                        <p className="text-xs text-gray-500">From</p>
+                        <p className="font-medium text-sm">{new Date(request.startDate).toLocaleDateString()}</p>
+                      </div>
+                      <div>
+                        <p className="text-xs text-gray-500">To</p>
+                        <p className="font-medium text-sm">{new Date(request.endDate).toLocaleDateString()}</p>
+                      </div>
+                      <div>
+                        <p className="text-xs text-gray-500">Duration</p>
+                        <p className="font-medium text-sm">{request.days} {request.days === 1 ? 'day' : 'days'}</p>
+                      </div>
+                      <div>
+                        <p className="text-xs text-gray-500">Applied On</p>
+                        <p className="font-medium text-sm">{new Date(request.appliedOn).toLocaleDateString()}</p>
+                      </div>
+                      <div>
+                        <p className="text-xs text-gray-500">Leave Type</p>
+                        <p className="font-medium text-sm capitalize">{request.type}</p>
+                      </div>
+                    </div>
+                    
+                    {/* Reason Section */}
+                    <div className="bg-gray-50 rounded-lg p-3">
+                      <p className="text-xs text-gray-500 mb-1">Reason</p>
+                      <p className="text-sm text-gray-900">{request.reason}</p>
+                    </div>
+                    
+                    {/* Approval Info */}
+                    {request.status !== 'pending' && request.approverComments && (
+                      <div className="mt-3 bg-blue-50 rounded-lg p-3">
+                        <p className="text-xs text-gray-500 mb-1">
+                          {request.status === 'approved' ? 'Approved by' : 'Rejected by'}
+                        </p>
+                        <p className="text-sm text-gray-900">{request.approverComments}</p>
+                        {request.approvedOn && (
+                          <p className="text-xs text-gray-500 mt-1">
+                            on {new Date(request.approvedOn).toLocaleDateString()}
+                          </p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+          ))
+        )}
+      </div>
+
+      {/* Apply Leave Modal */}
+      {showApplyModal && (
+        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
+          <div className="bg-white rounded-xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6">
+            <div className="flex justify-between items-center mb-6">
+              <h2 className="text-2xl font-bold text-gray-900">Apply for Leave</h2>
+              <button
+                onClick={() => setShowApplyModal(false)}
+                className="text-gray-400 hover:text-gray-600"
+              >
+                <X className="w-6 h-6" />
+              </button>
+            </div>
+            
+            <form onSubmit={handleApplyLeave} className="space-y-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">
+                    Employee
+                  </label>
+                  <select
+                    required
+                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
+                    value={applyForm.employeeId}
+                    onChange={(e) => {
+                      setApplyForm({ ...applyForm, employeeId: e.target.value });
+                      loadLeaveBalance(e.target.value);
+                    }}
+                  >
+                    <option value="">Select Employee</option>
+                    {employees.map(emp => (
+                      <option key={emp.id} value={emp.id}>
+                        {emp.firstName} {emp.lastName} - {emp.employeeCode}
+                      </option>
+                    ))}
+                  </select>
                 </div>
                 
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-3">
-                  <div>
-                    <p className="text-sm text-gray-600">From</p>
-                    <p className="font-medium">{new Date(request.startDate).toLocaleDateString()}</p>
-                  </div>
-                  <div>
-                    <p className="text-sm text-gray-600">To</p>
-                    <p className="font-medium">{new Date(request.endDate).toLocaleDateString()}</p>
-                  </div>
-                  <div>
-                    <p className="text-sm text-gray-600">Days</p>
-                    <p className="font-medium">{request.days}</p>
-                  </div>
-                  <div>
-                    <p className="text-sm text-gray-600">Applied On</p>
-                    <p className="font-medium">{new Date(request.appliedOn).toLocaleDateString()}</p>
-                  </div>
-                </div>
-                
-                <div className="mb-4">
-                  <p className="text-sm text-gray-600 mb-1">Reason</p>
-                  <p className="text-gray-900">{request.reason}</p>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">
+                    Leave Type
+                  </label>
+                  <select
+                    required
+                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
+                    value={applyForm.type}
+                    onChange={(e) => setApplyForm({ ...applyForm, type: e.target.value })}
+                  >
+                    <option value="annual">Annual Leave</option>
+                    <option value="sick">Sick Leave</option>
+                    <option value="personal">Personal Leave</option>
+                    <option value="maternity">Maternity Leave</option>
+                    <option value="paternity">Paternity Leave</option>
+                    <option value="unpaid">Unpaid Leave</option>
+                  </select>
                 </div>
               </div>
               
-              {request.status === 'pending' && (
-                <div className="flex gap-2">
-                  <button
-                    onClick={() => handleApprove(request.id)}
-                    className="bg-green-600 text-white px-4 py-2 rounded-lg hover:bg-green-700 flex items-center gap-2"
-                  >
-                    <Check className="w-4 h-4" />
-                    Approve
-                  </button>
-                  <button
-                    onClick={() => handleReject(request.id)}
-                    className="bg-red-600 text-white px-4 py-2 rounded-lg hover:bg-red-700 flex items-center gap-2"
-                  >
-                    <X className="w-4 h-4" />
-                    Reject
-                  </button>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">
+                    Start Date
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
+                    value={applyForm.startDate}
+                    min={new Date().toISOString().split('T')[0]}
+                    onChange={(e) => setApplyForm({ ...applyForm, startDate: e.target.value })}
+                  />
+                </div>
+                
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">
+                    End Date
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
+                    value={applyForm.endDate}
+                    min={applyForm.startDate || new Date().toISOString().split('T')[0]}
+                    onChange={(e) => setApplyForm({ ...applyForm, endDate: e.target.value })}
+                  />
+                </div>
+              </div>
+              
+              {applyForm.startDate && applyForm.endDate && (
+                <div className="bg-blue-50 rounded-lg p-3">
+                  <p className="text-sm text-blue-900">
+                    Total Days: <span className="font-bold">{calculateDays(applyForm.startDate, applyForm.endDate)}</span>
+                  </p>
                 </div>
               )}
+              
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  Reason for Leave
+                </label>
+                <textarea
+                  required
+                  rows="4"
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
+                  value={applyForm.reason}
+                  onChange={(e) => setApplyForm({ ...applyForm, reason: e.target.value })}
+                  placeholder="Please provide a detailed reason for your leave request..."
+                />
+              </div>
+              
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  Emergency Contact (Optional)
+                </label>
+                <input
+                  type="text"
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
+                  value={applyForm.emergencyContact}
+                  onChange={(e) => setApplyForm({ ...applyForm, emergencyContact: e.target.value })}
+                  placeholder="Contact number during leave period"
+                />
+              </div>
+              
+              {/* Leave Balance Display */}
+              {leaveBalance && applyForm.employeeId && (
+                <div className="bg-gray-50 rounded-lg p-4">
+                  <h4 className="text-sm font-medium text-gray-700 mb-2">Available Leave Balance</h4>
+                  <div className="grid grid-cols-3 gap-4 text-sm">
+                    <div>
+                      <span className="text-gray-600">Annual:</span>
+                      <span className="ml-2 font-medium">{leaveBalance.available?.annual || 0} days</span>
+                    </div>
+                    <div>
+                      <span className="text-gray-600">Sick:</span>
+                      <span className="ml-2 font-medium">{leaveBalance.available?.sick || 0} days</span>
+                    </div>
+                    <div>
+                      <span className="text-gray-600">Personal:</span>
+                      <span className="ml-2 font-medium">{leaveBalance.available?.personal || 0} days</span>
+                    </div>
+                  </div>
+                </div>
+              )}
+              
+              <div className="flex justify-end gap-3 pt-4">
+                <button
+                  type="button"
+                  onClick={() => setShowApplyModal(false)}
+                  className="px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700"
+                >
+                  Submit Application
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Leave Details Modal */}
+      {showDetailsModal && selectedRequest && (
+        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
+          <div className="bg-white rounded-xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6">
+            <div className="flex justify-between items-center mb-6">
+              <h2 className="text-2xl font-bold text-gray-900">Leave Request Details</h2>
+              <button
+                onClick={() => {
+                  setShowDetailsModal(false);
+                  setSelectedRequest(null);
+                }}
+                className="text-gray-400 hover:text-gray-600"
+              >
+                <X className="w-6 h-6" />
+              </button>
+            </div>
+            
+            <div className="space-y-4">
+              <div className="flex items-center gap-3 pb-4 border-b">
+                <div className="w-16 h-16 bg-gradient-to-br from-blue-500 to-blue-600 rounded-full flex items-center justify-center">
+                  <span className="text-white font-bold text-lg">
+                    {selectedRequest.employeeName?.split(' ').map(n => n[0]).join('')}
+                  </span>
+                </div>
+                <div>
+                  <h3 className="text-xl font-semibold text-gray-900">{selectedRequest.employeeName}</h3>
+                  <div className="flex items-center gap-2 mt-1">
+                    <span className={`px-2 py-1 text-xs rounded-full inline-flex items-center gap-1 ${
+                      selectedRequest.status === 'pending' ? 'bg-yellow-100 text-yellow-700' :
+                      selectedRequest.status === 'approved' ? 'bg-green-100 text-green-700' :
+                      selectedRequest.status === 'rejected' ? 'bg-red-100 text-red-700' :
+                      'bg-gray-100 text-gray-700'
+                    }`}>
+                      {getStatusIcon(selectedRequest.status)}
+                      {selectedRequest.status}
+                    </span>
+                    <span className={`px-2 py-1 text-xs rounded-full ${getLeaveTypeColor(selectedRequest.type)}`}>
+                      {selectedRequest.type} leave
+                    </span>
+                  </div>
+                </div>
+              </div>
+              
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <p className="text-sm text-gray-600">Start Date</p>
+                  <p className="font-medium">{new Date(selectedRequest.startDate).toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}</p>
+                </div>
+                <div>
+                  <p className="text-sm text-gray-600">End Date</p>
+                  <p className="font-medium">{new Date(selectedRequest.endDate).toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}</p>
+                </div>
+              </div>
+              
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <p className="text-sm text-gray-600">Total Days</p>
+                  <p className="font-medium">{selectedRequest.days} {selectedRequest.days === 1 ? 'day' : 'days'}</p>
+                </div>
+                <div>
+                  <p className="text-sm text-gray-600">Applied On</p>
+                  <p className="font-medium">{new Date(selectedRequest.appliedOn).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })}</p>
+                </div>
+              </div>
+              
+              <div>
+                <p className="text-sm text-gray-600 mb-2">Reason for Leave</p>
+                <div className="bg-gray-50 rounded-lg p-4">
+                  <p className="text-gray-900">{selectedRequest.reason}</p>
+                </div>
+              </div>
+              
+              {selectedRequest.approverComments && (
+                <div>
+                  <p className="text-sm text-gray-600 mb-2">
+                    {selectedRequest.status === 'approved' ? 'Approval Comments' : 'Rejection Reason'}
+                  </p>
+                  <div className="bg-blue-50 rounded-lg p-4">
+                    <p className="text-gray-900">{selectedRequest.approverComments}</p>
+                    {selectedRequest.approvedOn && (
+                      <p className="text-sm text-gray-500 mt-2">
+                        {selectedRequest.status === 'approved' ? 'Approved' : 'Rejected'} on {new Date(selectedRequest.approvedOn).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              )}
+              
+              <div className="flex justify-end gap-3 pt-4 border-t">
+                <button
+                  onClick={() => {
+                    setShowDetailsModal(false);
+                    setSelectedRequest(null);
+                  }}
+                  className="px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50"
+                >
+                  Close
+                </button>
+              </div>
             </div>
           </div>
-        ))}
-      </div>
+        </div>
+      )}
     </div>
   );
 };
