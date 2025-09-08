@@ -1,1 +1,62 @@
-[]
+[
+  {
+    "id": "0014c87b-d754-4069-b8d3-76f0a4b42332",
+    "employeeId": "288c5b14-d0a0-4584-a739-b0e2d1ab3971",
+    "employeeName": "Yassine Smaoui",
+    "employeeCode": "EMP792670",
+    "month": 9,
+    "year": 2025,
+    "basicSalary": "3000",
+    "earnings": {
+      "basic": 0,
+      "overtime": 18.75,
+      "houseAllowance": 600,
+      "transportAllowance": 2000,
+      "mealAllowance": 1500
+    },
+    "deductions": {
+      "tax": 0,
+      "insurance": 500,
+      "providentFund": 0
+    },
+    "workingDays": 0,
+    "totalOvertime": 1,
+    "totalEarnings": 4118.75,
+    "totalDeductions": 500,
+    "netSalary": 3618.75,
+    "status": "paid",
+    "createdAt": "2025-09-08T01:47:54.853Z",
+    "updatedAt": "2025-09-08T01:48:19.239Z",
+    "paidOn": "2025-09-08T01:48:19.239Z"
+  },
+  {
+    "id": "90164934-1d16-43fa-9b32-3333f7a7f054",
+    "employeeId": "288c5b14-d0a0-4584-a739-b0e2d1ab3971",
+    "employeeName": "Yassine Smaoui",
+    "employeeCode": "EMP792670",
+    "month": 10,
+    "year": 2025,
+    "basicSalary": "3000",
+    "earnings": {
+      "basic": 0,
+      "overtime": 0,
+      "houseAllowance": 600,
+      "transportAllowance": 2000,
+      "mealAllowance": 1500
+    },
+    "deductions": {
+      "tax": 0,
+      "insurance": 500,
+      "providentFund": 0
+    },
+    "workingDays": 0,
+    "totalOvertime": 0,
+    "totalEarnings": 4100,
+    "totalDeductions": 500,
+    "netSalary": 3600,
+    "status": "paid",
+    "createdAt": "2025-09-08T01:48:35.000Z",
+    "updatedAt": "2025-09-08T01:48:39.703Z",
+    "paidOn": "2025-09-08T01:48:39.703Z"
+  }
+]

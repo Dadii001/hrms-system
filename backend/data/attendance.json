@@ -1,1 +1,14 @@
-[]
+[
+  {
+    "id": "2e359d32-4f09-466f-a1ce-3e73cd55aa8c",
+    "employeeId": "288c5b14-d0a0-4584-a739-b0e2d1ab3971",
+    "date": "2025-09-08",
+    "status": "absent",
+    "clockIn": "2025-09-08T09:00:00",
+    "clockOut": "2025-09-08T18:00:00",
+    "totalHours": 9,
+    "overtime": 1,
+    "createdAt": "2025-09-08T01:46:37.935Z",
+    "updatedAt": "2025-09-08T01:46:58.395Z"
+  }
+]

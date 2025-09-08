@@ -719,8 +719,892 @@ const Employees = () => {
   );
 };
 
-// Other components (Attendance, LeaveManagement, Payroll) continue from the artifact...
-// [Rest of the code continues exactly as in the artifact above]
+// Attendance Component
+const Attendance = () => {
+  const [attendanceRecords, setAttendanceRecords] = useState([]);
+  const [employees, setEmployees] = useState([]);
+  const [selectedDate, setSelectedDate] = useState(new Date().toISOString().split('T')[0]);
+  const [view, setView] = useState('today');
+  const [loading, setLoading] = useState(false);
+  const [showBulkModal, setShowBulkModal] = useState(false);
+  const [selectedEmployees, setSelectedEmployees] = useState([]);
+
+  useEffect(() => {
+    loadAttendance();
+    loadEmployees();
+  }, [selectedDate]);
+
+  const loadAttendance = async () => {
+    try {
+      setLoading(true);
+      const data = await apiService.authFetch(`/attendance?date=${selectedDate}`);
+      setAttendanceRecords(data);
+    } catch (error) {
+      console.error('Failed to load attendance:', error);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const loadEmployees = async () => {
+    try {
+      const data = await apiService.authFetch('/employees');
+      setEmployees(data.filter(emp => emp.status === 'active'));
+    } catch (error) {
+      console.error('Failed to load employees:', error);
+    }
+  };
+
+  const markAttendance = async (employeeId, status) => {
+    try {
+      await apiService.authFetch('/attendance/mark', {
+        method: 'POST',
+        body: JSON.stringify({
+          employeeId,
+          date: selectedDate,
+          status,
+          clockIn: status === 'present' ? `${selectedDate}T09:00:00` : null,
+          clockOut: status === 'present' ? `${selectedDate}T18:00:00` : null,
+        }),
+      });
+      loadAttendance();
+    } catch (error) {
+      console.error('Failed to mark attendance:', error);
+    }
+  };
+
+  const clockIn = async (employeeId) => {
+    try {
+      await apiService.authFetch('/attendance/clock-in', {
+        method: 'POST',
+        body: JSON.stringify({
+          employeeId,
+          location: 'Office',
+        }),
+      });
+      loadAttendance();
+    } catch (error) {
+      console.error('Failed to clock in:', error);
+    }
+  };
+
+  const clockOut = async (employeeId) => {
+    try {
+      await apiService.authFetch('/attendance/clock-out', {
+        method: 'POST',
+        body: JSON.stringify({
+          employeeId,
+        }),
+      });
+      loadAttendance();
+    } catch (error) {
+      console.error('Failed to clock out:', error);
+    }
+  };
+
+  const markBulkAttendance = async (status) => {
+    try {
+      for (const empId of selectedEmployees) {
+        await markAttendance(empId, status);
+      }
+      setSelectedEmployees([]);
+      setShowBulkModal(false);
+    } catch (error) {
+      console.error('Failed to mark bulk attendance:', error);
+    }
+  };
+
+  const getAttendanceStatus = (employeeId) => {
+    const record = attendanceRecords.find(r => r.employeeId === employeeId);
+    return record || null;
+  };
+
+  const exportAttendance = () => {
+    const csvContent = [
+      ['Employee Name', 'Department', 'Status', 'Clock In', 'Clock Out', 'Total Hours'],
+      ...employees.map(emp => {
+        const attendance = getAttendanceStatus(emp.id);
+        return [
+          `${emp.firstName} ${emp.lastName}`,
+          emp.department,
+          attendance?.status || 'Not Marked',
+          attendance?.clockIn ? new Date(attendance.clockIn).toLocaleTimeString() : '-',
+          attendance?.clockOut ? new Date(attendance.clockOut).toLocaleTimeString() : '-',
+          attendance?.totalHours || '0'
+        ].join(',');
+      })
+    ].join('\n');
+
+    const blob = new Blob([csvContent], { type: 'text/csv' });
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `attendance-${selectedDate}.csv`;
+    a.click();
+  };
+
+  const stats = {
+    total: employees.length,
+    present: attendanceRecords.filter(r => r.status === 'present').length,
+    absent: attendanceRecords.filter(r => r.status === 'absent').length,
+    late: attendanceRecords.filter(r => r.status === 'late').length,
+    leave: attendanceRecords.filter(r => r.status === 'leave').length,
+  };
+
+  const attendanceRate = stats.total > 0 ? ((stats.present / stats.total) * 100).toFixed(1) : 0;
+
+  return (
+    <div className="p-6 space-y-6">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+        <div>
+          <h1 className="text-3xl font-bold text-gray-900">Attendance Management</h1>
+          <p className="text-gray-600 mt-1">Track and manage employee attendance</p>
+        </div>
+        <div className="flex flex-wrap gap-3">
+          <input
+            type="date"
+            className="px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
+            value={selectedDate}
+            onChange={(e) => setSelectedDate(e.target.value)}
+            max={new Date().toISOString().split('T')[0]}
+          />
+          <button
+            onClick={() => setShowBulkModal(true)}
+            className="bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 flex items-center gap-2"
+          >
+            <Users className="w-5 h-5" />
+            Bulk Action
+          </button>
+          <button
+            onClick={exportAttendance}
+            className="bg-green-600 text-white px-4 py-2 rounded-lg hover:bg-green-700 flex items-center gap-2"
+          >
+            <Download className="w-5 h-5" />
+            Export
+          </button>
+        </div>
+      </div>
+
+      {/* Summary Cards */}
+      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
+        <div className="bg-white rounded-xl shadow-md p-4">
+          <div className="flex items-center justify-between">
+            <div>
+              <p className="text-xs text-gray-600">Total</p>
+              <p className="text-2xl font-bold text-gray-900">{stats.total}</p>
+            </div>
+            <Users className="w-8 h-8 text-blue-600" />
+          </div>
+        </div>
+        
+        <div className="bg-white rounded-xl shadow-md p-4">
+          <div className="flex items-center justify-between">
+            <div>
+              <p className="text-xs text-gray-600">Present</p>
+              <p className="text-2xl font-bold text-green-600">{stats.present}</p>
+            </div>
+            <Check className="w-8 h-8 text-green-600" />
+          </div>
+        </div>
+        
+        <div className="bg-white rounded-xl shadow-md p-4">
+          <div className="flex items-center justify-between">
+            <div>
+              <p className="text-xs text-gray-600">Absent</p>
+              <p className="text-2xl font-bold text-red-600">{stats.absent}</p>
+            </div>
+            <X className="w-8 h-8 text-red-600" />
+          </div>
+        </div>
+        
+        <div className="bg-white rounded-xl shadow-md p-4">
+          <div className="flex items-center justify-between">
+            <div>
+              <p className="text-xs text-gray-600">Late</p>
+              <p className="text-2xl font-bold text-orange-600">{stats.late}</p>
+            </div>
+            <Clock className="w-8 h-8 text-orange-600" />
+          </div>
+        </div>
+        
+        <div className="bg-white rounded-xl shadow-md p-4">
+          <div className="flex items-center justify-between">
+            <div>
+              <p className="text-xs text-gray-600">On Leave</p>
+              <p className="text-2xl font-bold text-yellow-600">{stats.leave}</p>
+            </div>
+            <Calendar className="w-8 h-8 text-yellow-600" />
+          </div>
+        </div>
+        
+        <div className="bg-white rounded-xl shadow-md p-4">
+          <div className="flex items-center justify-between">
+            <div>
+              <p className="text-xs text-gray-600">Rate</p>
+              <p className="text-2xl font-bold text-purple-600">{attendanceRate}%</p>
+            </div>
+            <TrendingUp className="w-8 h-8 text-purple-600" />
+          </div>
+        </div>
+      </div>
+
+      {/* View Toggle */}
+      <div className="bg-white rounded-xl shadow-md p-1 inline-flex">
+        <button
+          onClick={() => setView('today')}
+          className={`px-4 py-2 rounded-lg transition-colors ${
+            view === 'today'
+              ? 'bg-blue-600 text-white'
+              : 'text-gray-600 hover:bg-gray-100'
+          }`}
+        >
+          Today's Attendance
+        </button>
+        <button
+          onClick={() => setView('clock')}
+          className={`px-4 py-2 rounded-lg transition-colors ${
+            view === 'clock'
+              ? 'bg-blue-600 text-white'
+              : 'text-gray-600 hover:bg-gray-100'
+          }`}
+        >
+          Clock In/Out
+        </button>
+      </div>
+
+      {/* Attendance Table */}
+      <div className="bg-white rounded-xl shadow-md overflow-hidden">
+        <div className="px-6 py-4 border-b bg-gray-50">
+          <h2 className="text-lg font-semibold text-gray-900">
+            {view === 'today' ? 'Mark Attendance' : 'Clock In/Out Management'}
+          </h2>
+        </div>
+        {loading ? (
+          <div className="p-8 text-center">
+            <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-blue-600 mx-auto"></div>
+            <p className="text-gray-600 mt-4">Loading attendance data...</p>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full">
+              <thead className="bg-gray-50">
+                <tr>
+                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                    <input
+                      type="checkbox"
+                      className="rounded border-gray-300"
+                      onChange={(e) => {
+                        if (e.target.checked) {
+                          setSelectedEmployees(employees.map(emp => emp.id));
+                        } else {
+                          setSelectedEmployees([]);
+                        }
+                      }}
+                    />
+                  </th>
+                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                    Employee
+                  </th>
+                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                    Department
+                  </th>
+                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                    Status
+                  </th>
+                  {view === 'clock' && (
+                    <>
+                      <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                        Clock In
+                      </th>
+                      <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                        Clock Out
+                      </th>
+                      <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                        Hours
+                      </th>
+                    </>
+                  )}
+                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                    Actions
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="bg-white divide-y divide-gray-200">
+                {employees.map((employee) => {
+                  const attendance = getAttendanceStatus(employee.id);
+                  const isSelected = selectedEmployees.includes(employee.id);
+                  
+                  return (
+                    <tr key={employee.id} className={isSelected ? 'bg-blue-50' : ''}>
+                      <td className="px-6 py-4 whitespace-nowrap">
+                        <input
+                          type="checkbox"
+                          className="rounded border-gray-300"
+                          checked={isSelected}
+                          onChange={(e) => {
+                            if (e.target.checked) {
+                              setSelectedEmployees([...selectedEmployees, employee.id]);
+                            } else {
+                              setSelectedEmployees(selectedEmployees.filter(id => id !== employee.id));
+                            }
+                          }}
+                        />
+                      </td>
+                      <td className="px-6 py-4 whitespace-nowrap">
+                        <div className="flex items-center">
+                          <div className="w-10 h-10 bg-gradient-to-br from-blue-500 to-blue-600 rounded-full flex items-center justify-center">
+                            <span className="text-white font-semibold text-sm">
+                              {employee.firstName[0]}{employee.lastName[0]}
+                            </span>
+                          </div>
+                          <div className="ml-4">
+                            <div className="text-sm font-medium text-gray-900">
+                              {employee.firstName} {employee.lastName}
+                            </div>
+                            <div className="text-sm text-gray-500">{employee.employeeCode}</div>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="px-6 py-4 whitespace-nowrap">
+                        <div className="text-sm text-gray-900">{employee.department}</div>
+                        <div className="text-sm text-gray-500">{employee.position}</div>
+                      </td>
+                      <td className="px-6 py-4 whitespace-nowrap">
+                        <span className={`px-3 py-1 text-xs font-medium rounded-full ${
+                          attendance?.status === 'present' ? 'bg-green-100 text-green-800' :
+                          attendance?.status === 'absent' ? 'bg-red-100 text-red-800' :
+                          attendance?.status === 'late' ? 'bg-orange-100 text-orange-800' :
+                          attendance?.status === 'leave' ? 'bg-yellow-100 text-yellow-800' :
+                          attendance?.status === 'holiday' ? 'bg-purple-100 text-purple-800' :
+                          'bg-gray-100 text-gray-800'
+                        }`}>
+                          {attendance?.status || 'Not Marked'}
+                        </span>
+                      </td>
+                      {view === 'clock' && (
+                        <>
+                          <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
+                            {attendance?.clockIn ? 
+                              new Date(attendance.clockIn).toLocaleTimeString('en-US', { 
+                                hour: '2-digit', 
+                                minute: '2-digit' 
+                              }) : '-'
+                            }
+                          </td>
+                          <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
+                            {attendance?.clockOut ? 
+                              new Date(attendance.clockOut).toLocaleTimeString('en-US', { 
+                                hour: '2-digit', 
+                                minute: '2-digit' 
+                              }) : '-'
+                            }
+                          </td>
+                          <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">
+                            {attendance?.totalHours ? `${attendance.totalHours}h` : '-'}
+                          </td>
+                        </>
+                      )}
+                      <td className="px-6 py-4 whitespace-nowrap text-sm">
+                        {view === 'today' ? (
+                          <div className="flex gap-2">
+                            <button
+                              onClick={() => markAttendance(employee.id, 'present')}
+                              className="text-green-600 hover:text-green-700 font-medium"
+                              disabled={attendance?.status === 'present'}
+                            >
+                              Present
+                            </button>
+                            <button
+                              onClick={() => markAttendance(employee.id, 'absent')}
+                              className="text-red-600 hover:text-red-700 font-medium"
+                              disabled={attendance?.status === 'absent'}
+                            >
+                              Absent
+                            </button>
+                            <button
+                              onClick={() => markAttendance(employee.id, 'late')}
+                              className="text-orange-600 hover:text-orange-700 font-medium"
+                              disabled={attendance?.status === 'late'}
+                            >
+                              Late
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="flex gap-2">
+                            {!attendance?.clockIn ? (
+                              <button
+                                onClick={() => clockIn(employee.id)}
+                                className="bg-green-600 text-white px-3 py-1 rounded text-sm hover:bg-green-700"
+                              >
+                                Clock In
+                              </button>
+                            ) : !attendance?.clockOut ? (
+                              <button
+                                onClick={() => clockOut(employee.id)}
+                                className="bg-red-600 text-white px-3 py-1 rounded text-sm hover:bg-red-700"
+                              >
+                                Clock Out
+                              </button>
+                            ) : (
+                              <span className="text-gray-500">Completed</span>
+                            )}
+                          </div>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {/* Bulk Action Modal */}
+      {showBulkModal && (
+        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
+          <div className="bg-white rounded-xl max-w-md w-full p-6">
+            <h2 className="text-xl font-bold text-gray-900 mb-4">Bulk Attendance Action</h2>
+            <p className="text-gray-600 mb-6">
+              Mark attendance for {selectedEmployees.length || 'all'} selected employee(s)
+            </p>
+            <div className="grid grid-cols-2 gap-3">
+              <button
+                onClick={() => markBulkAttendance('present')}
+                className="bg-green-600 text-white px-4 py-2 rounded-lg hover:bg-green-700"
+              >
+                Mark All Present
+              </button>
+              <button
+                onClick={() => markBulkAttendance('absent')}
+                className="bg-red-600 text-white px-4 py-2 rounded-lg hover:bg-red-700"
+              >
+                Mark All Absent
+              </button>
+              <button
+                onClick={() => markBulkAttendance('leave')}
+                className="bg-yellow-600 text-white px-4 py-2 rounded-lg hover:bg-yellow-700"
+              >
+                Mark All Leave
+              </button>
+              <button
+                onClick={() => markBulkAttendance('holiday')}
+                className="bg-purple-600 text-white px-4 py-2 rounded-lg hover:bg-purple-700"
+              >
+                Mark Holiday
+              </button>
+            </div>
+            <button
+              onClick={() => setShowBulkModal(false)}
+              className="w-full mt-4 px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+// Leave Management Component
+const LeaveManagement = () => {
+  const [leaveRequests, setLeaveRequests] = useState([]);
+  const [filter, setFilter] = useState('all');
+  const { user } = useAuth();
+
+  useEffect(() => {
+    loadLeaveRequests();
+  }, []);
+
+  const loadLeaveRequests = async () => {
+    try {
+      const data = await apiService.authFetch('/leave');
+      setLeaveRequests(data);
+    } catch (error) {
+      console.error('Failed to load leave requests:', error);
+    }
+  };
+
+  const handleApprove = async (id) => {
+    try {
+      await apiService.authFetch(`/leave/${id}/status`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          status: 'approved',
+          approverId: user.id,
+        }),
+      });
+      loadLeaveRequests();
+    } catch (error) {
+      console.error('Failed to approve leave:', error);
+    }
+  };
+
+  const handleReject = async (id) => {
+    try {
+      await apiService.authFetch(`/leave/${id}/status`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          status: 'rejected',
+          approverId: user.id,
+        }),
+      });
+      loadLeaveRequests();
+    } catch (error) {
+      console.error('Failed to reject leave:', error);
+    }
+  };
+
+  const filteredRequests = leaveRequests.filter(request => {
+    if (filter === 'all') return true;
+    return request.status === filter;
+  });
+
+  return (
+    <div className="p-6 space-y-6">
+      <div className="flex justify-between items-center">
+        <h1 className="text-3xl font-bold text-gray-900">Leave Management</h1>
+        <button className="bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700">
+          Apply for Leave
+        </button>
+      </div>
+
+      {/* Filter Tabs */}
+      <div className="bg-white rounded-xl shadow-md p-1 inline-flex">
+        {['all', 'pending', 'approved', 'rejected'].map((status) => (
+          <button
+            key={status}
+            onClick={() => setFilter(status)}
+            className={`px-4 py-2 rounded-lg capitalize ${
+              filter === status
+                ? 'bg-blue-600 text-white'
+                : 'text-gray-600 hover:bg-gray-100'
+            }`}
+          >
+            {status}
+          </button>
+        ))}
+      </div>
+
+      {/* Leave Requests */}
+      <div className="space-y-4">
+        {filteredRequests.map((request) => (
+          <div key={request.id} className="bg-white rounded-xl shadow-md p-6">
+            <div className="flex justify-between items-start">
+              <div className="flex-1">
+                <div className="flex items-center gap-3 mb-2">
+                  <h3 className="text-lg font-semibold text-gray-900">
+                    {request.employeeName}
+                  </h3>
+                  <span className={`px-2 py-1 text-xs rounded-full ${
+                    request.status === 'pending' ? 'bg-yellow-100 text-yellow-700' :
+                    request.status === 'approved' ? 'bg-green-100 text-green-700' :
+                    request.status === 'rejected' ? 'bg-red-100 text-red-700' :
+                    'bg-gray-100 text-gray-700'
+                  }`}>
+                    {request.status}
+                  </span>
+                  <span className="px-2 py-1 text-xs bg-blue-100 text-blue-700 rounded-full">
+                    {request.type}
+                  </span>
+                </div>
+                
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-3">
+                  <div>
+                    <p className="text-sm text-gray-600">From</p>
+                    <p className="font-medium">{new Date(request.startDate).toLocaleDateString()}</p>
+                  </div>
+                  <div>
+                    <p className="text-sm text-gray-600">To</p>
+                    <p className="font-medium">{new Date(request.endDate).toLocaleDateString()}</p>
+                  </div>
+                  <div>
+                    <p className="text-sm text-gray-600">Days</p>
+                    <p className="font-medium">{request.days}</p>
+                  </div>
+                  <div>
+                    <p className="text-sm text-gray-600">Applied On</p>
+                    <p className="font-medium">{new Date(request.appliedOn).toLocaleDateString()}</p>
+                  </div>
+                </div>
+                
+                <div className="mb-4">
+                  <p className="text-sm text-gray-600 mb-1">Reason</p>
+                  <p className="text-gray-900">{request.reason}</p>
+                </div>
+              </div>
+              
+              {request.status === 'pending' && (
+                <div className="flex gap-2">
+                  <button
+                    onClick={() => handleApprove(request.id)}
+                    className="bg-green-600 text-white px-4 py-2 rounded-lg hover:bg-green-700 flex items-center gap-2"
+                  >
+                    <Check className="w-4 h-4" />
+                    Approve
+                  </button>
+                  <button
+                    onClick={() => handleReject(request.id)}
+                    className="bg-red-600 text-white px-4 py-2 rounded-lg hover:bg-red-700 flex items-center gap-2"
+                  >
+                    <X className="w-4 h-4" />
+                    Reject
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+};
+
+// Payroll Component
+const Payroll = () => {
+  const [payrollRecords, setPayrollRecords] = useState([]);
+  const [selectedMonth, setSelectedMonth] = useState(new Date().getMonth() + 1);
+  const [selectedYear, setSelectedYear] = useState(new Date().getFullYear());
+  const [showGenerateModal, setShowGenerateModal] = useState(false);
+
+  useEffect(() => {
+    loadPayroll();
+  }, [selectedMonth, selectedYear]);
+
+  const loadPayroll = async () => {
+    try {
+      const data = await apiService.authFetch(`/payroll?month=${selectedMonth}&year=${selectedYear}`);
+      setPayrollRecords(data);
+    } catch (error) {
+      console.error('Failed to load payroll:', error);
+    }
+  };
+
+  const generatePayroll = async () => {
+    try {
+      await apiService.authFetch('/payroll/generate', {
+        method: 'POST',
+        body: JSON.stringify({
+          month: selectedMonth,
+          year: selectedYear,
+        }),
+      });
+      setShowGenerateModal(false);
+      loadPayroll();
+    } catch (error) {
+      console.error('Failed to generate payroll:', error);
+    }
+  };
+
+  const processPayment = async (payrollId) => {
+    try {
+      await apiService.authFetch(`/payroll/${payrollId}/status`, {
+        method: 'PUT',
+        body: JSON.stringify({ status: 'paid' }),
+      });
+      loadPayroll();
+    } catch (error) {
+      console.error('Failed to process payment:', error);
+    }
+  };
+
+  const totalPayroll = payrollRecords.reduce((sum, record) => sum + (record.netSalary || 0), 0);
+
+  return (
+    <div className="p-6 space-y-6">
+      <div className="flex justify-between items-center">
+        <h1 className="text-3xl font-bold text-gray-900">Payroll Management</h1>
+        <div className="flex gap-3">
+          <select
+            className="px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
+            value={selectedMonth}
+            onChange={(e) => setSelectedMonth(parseInt(e.target.value))}
+          >
+            {Array.from({ length: 12 }, (_, i) => (
+              <option key={i + 1} value={i + 1}>
+                {new Date(2024, i).toLocaleString('default', { month: 'long' })}
+              </option>
+            ))}
+          </select>
+          <select
+            className="px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
+            value={selectedYear}
+            onChange={(e) => setSelectedYear(parseInt(e.target.value))}
+          >
+            {[2023, 2024, 2025].map(year => (
+              <option key={year} value={year}>{year}</option>
+            ))}
+          </select>
+          <button
+            onClick={() => setShowGenerateModal(true)}
+            className="bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700"
+          >
+            Generate Payroll
+          </button>
+        </div>
+      </div>
+
+      {/* Summary Cards */}
+      <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
+        <div className="bg-white rounded-xl shadow-md p-6">
+          <div className="flex items-center justify-between">
+            <div>
+              <p className="text-sm text-gray-600">Total Payroll</p>
+              <p className="text-2xl font-bold text-gray-900">${totalPayroll.toLocaleString()}</p>
+            </div>
+            <DollarSign className="w-8 h-8 text-green-600" />
+          </div>
+        </div>
+        
+        <div className="bg-white rounded-xl shadow-md p-6">
+          <div className="flex items-center justify-between">
+            <div>
+              <p className="text-sm text-gray-600">Employees</p>
+              <p className="text-2xl font-bold text-gray-900">{payrollRecords.length}</p>
+            </div>
+            <Users className="w-8 h-8 text-blue-600" />
+          </div>
+        </div>
+        
+        <div className="bg-white rounded-xl shadow-md p-6">
+          <div className="flex items-center justify-between">
+            <div>
+              <p className="text-sm text-gray-600">Paid</p>
+              <p className="text-2xl font-bold text-green-600">
+                {payrollRecords.filter(r => r.status === 'paid').length}
+              </p>
+            </div>
+            <Check className="w-8 h-8 text-green-600" />
+          </div>
+        </div>
+        
+        <div className="bg-white rounded-xl shadow-md p-6">
+          <div className="flex items-center justify-between">
+            <div>
+              <p className="text-sm text-gray-600">Pending</p>
+              <p className="text-2xl font-bold text-yellow-600">
+                {payrollRecords.filter(r => r.status !== 'paid').length}
+              </p>
+            </div>
+            <Clock className="w-8 h-8 text-yellow-600" />
+          </div>
+        </div>
+      </div>
+
+      {/* Payroll Table */}
+      <div className="bg-white rounded-xl shadow-md overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full">
+            <thead className="bg-gray-50">
+              <tr>
+                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                  Employee
+                </th>
+                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                  Basic Salary
+                </th>
+                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                  Allowances
+                </th>
+                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                  Deductions
+                </th>
+                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                  Net Salary
+                </th>
+                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                  Status
+                </th>
+                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                  Actions
+                </th>
+              </tr>
+            </thead>
+            <tbody className="bg-white divide-y divide-gray-200">
+              {payrollRecords.map((record) => (
+                <tr key={record.id}>
+                  <td className="px-6 py-4 whitespace-nowrap">
+                    <div className="text-sm font-medium text-gray-900">
+                      {record.employeeName}
+                    </div>
+                    <div className="text-sm text-gray-500">{record.employeeCode}</div>
+                  </td>
+                  <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
+                    ${record.basicSalary?.toLocaleString()}
+                  </td>
+                  <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
+                    ${record.totalEarnings - record.basicSalary > 0 ? (record.totalEarnings - record.basicSalary).toLocaleString() : 0}
+                  </td>
+                  <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
+                    ${record.totalDeductions?.toLocaleString()}
+                  </td>
+                  <td className="px-6 py-4 whitespace-nowrap text-sm font-semibold text-gray-900">
+                    ${record.netSalary?.toLocaleString()}
+                  </td>
+                  <td className="px-6 py-4 whitespace-nowrap">
+                    <span className={`px-2 py-1 text-xs rounded-full ${
+                      record.status === 'paid' ? 'bg-green-100 text-green-700' :
+                      record.status === 'approved' ? 'bg-blue-100 text-blue-700' :
+                      'bg-yellow-100 text-yellow-700'
+                    }`}>
+                      {record.status}
+                    </span>
+                  </td>
+                  <td className="px-6 py-4 whitespace-nowrap text-sm">
+                    <div className="flex gap-2">
+                      <button className="text-blue-600 hover:text-blue-700">
+                        <Eye className="w-4 h-4" />
+                      </button>
+                      {record.status !== 'paid' && (
+                        <button
+                          onClick={() => processPayment(record.id)}
+                          className="text-green-600 hover:text-green-700"
+                        >
+                          Process
+                        </button>
+                      )}
+                      <button className="text-gray-600 hover:text-gray-700">
+                        <Download className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Generate Payroll Modal */}
+      {showGenerateModal && (
+        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
+          <div className="bg-white rounded-xl max-w-md w-full p-6">
+            <h2 className="text-xl font-bold text-gray-900 mb-4">Generate Payroll</h2>
+            <p className="text-gray-600 mb-6">
+              Are you sure you want to generate payroll for {new Date(selectedYear, selectedMonth - 1).toLocaleString('default', { month: 'long', year: 'numeric' })}?
+            </p>
+            <div className="flex justify-end gap-3">
+              <button
+                onClick={() => setShowGenerateModal(false)}
+                className="px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={generatePayroll}
+                className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700"
+              >
+                Generate
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
 
 export default function App() {
   return (
@@ -761,7 +1645,12 @@ const MainApp = () => {
         return <Dashboard />;
       case 'employees':
         return <Employees />;
-      // Add other components as needed
+      case 'attendance':
+        return <Attendance />;
+      case 'leave':
+        return <LeaveManagement />;
+      case 'payroll':
+        return <Payroll />;
       default:
         return <Dashboard />;
     }
